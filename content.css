@@ -1,0 +1,65 @@
+#agrocustom-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: Arial, Helvetica, sans-serif;
+    line-height: normal;
+    text-align: left;
+}
+#agrocustom-bar.agc-no-titulo {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+}
+#agrocustom-bar.agc-flutuante {
+    position: fixed;
+    top: 6px;
+    right: 44px;
+    z-index: 10;
+}
+#agrocustom-bar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+}
+#agrocustom-bar button:hover { background: rgba(0, 0, 0, .15); }
+#agrocustom-bar button:disabled { color: rgba(255, 255, 255, .5); background: transparent; cursor: wait; }
+#agrocustom-bar button svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+    fill: currentColor;
+}
+#agrocustom-bar .agc-rotulo {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 100;
+}
+#agrocustom-bar .agc-rotulo-texto {
+    fill: currentColor;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 700px;
+    font-weight: bold;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+#agrocustom-bar .agc-msg {
+    background: rgba(0, 0, 0, .7);
+    color: #fff;
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    display: none;
+}
+@media print { #agrocustom-bar { display: none; } }

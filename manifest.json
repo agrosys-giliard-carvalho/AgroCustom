@@ -1,0 +1,47 @@
+{
+    "manifest_version": 3,
+    "name": "AgroCustom",
+    "version": "1.2.0",
+    "description": "Ferramentas Agrosys: exporta o histórico completo de chamados em PDF ou Markdown, com o conteúdo dos anexos dentro do Markdown.",
+    "icons": {
+        "16": "icons/icon16.png",
+        "48": "icons/icon48.png",
+        "128": "icons/icon128.png"
+    },
+    "permissions": [
+        "downloads",
+        "debugger"
+    ],
+    "host_permissions": [
+        "https://chamados.agrosys.com.br/*"
+    ],
+    "background": {
+        "service_worker": "background.js"
+    },
+    "content_scripts": [
+        {
+            "matches": [
+                "https://chamados.agrosys.com.br/webpro/webadm/wch020c5*"
+            ],
+            "js": [
+                "content.js"
+            ],
+            "css": [
+                "content.css"
+            ],
+            "all_frames": true,
+            "run_at": "document_idle"
+        }
+    ],
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "lib/pdf.min.mjs",
+                "lib/pdf.worker.min.mjs"
+            ],
+            "matches": [
+                "https://chamados.agrosys.com.br/*"
+            ]
+        }
+    ]
+}

@@ -1,0 +1,26 @@
+@page { size: A4; margin: 14mm 12mm 16mm; }
+* { box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; color: #222; margin: 0; }
+
+.capa { border-bottom: 3px solid #2e7d32; margin-bottom: 10px; padding-bottom: 6px; }
+.capa h1 { font-size: 15pt; margin: 0 0 4px; color: #1b5e20; }
+.capa p { margin: 0; font-size: 8.5pt; color: #666; }
+
+.lanc { border: 1px solid #d0d7d0; border-left: 4px solid #2e7d32; border-radius: 3px;
+        margin: 0 0 8px; padding: 6px 9px; }
+.lanc.destaque { border-left-color: #f9a825; background: #fffdf3; }
+.cab { font-size: 8.5pt; color: #555; break-after: avoid; }
+.cab .n { display: inline-block; min-width: 20px; margin-right: 6px; padding: 0 4px;
+          background: #2e7d32; color: #fff; border-radius: 2px; text-align: center; font-weight: bold; }
+.destaque .cab .n { background: #f9a825; }
+.autor { font-weight: bold; margin: 2px 0 4px; break-after: avoid; }
+.corpo { overflow-wrap: anywhere; }
+.corpo:empty { display: none; }
+.corpo img { max-width: 100%; height: auto !important; break-inside: avoid; }
+.corpo table { border-collapse: collapse; max-width: 100%; }
+.corpo td, .corpo th { border: 1px solid #ccc; padding: 2px 4px; }
+.corpo pre { white-space: pre-wrap; }
+
+.chat { margin-top: 14px; }
+.chat h2 { font-size: 12pt; color: #1b5e20; border-bottom: 2px solid #2e7d32; padding-bottom: 3px; }
+.chat pre { font-family: inherit; white-space: pre-wrap; margin: 0; }
