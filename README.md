@@ -9,7 +9,9 @@ Na tela **Histórico de Chamado** (`wch020c5`) de `https://chamados.agrosys.com.
 | **PDF** | `Chamado_<número>_Historico.pdf` | Capa, todos os lançamentos numerados (com imagens embutidas) e o chat do chamado. O texto do PDF é selecionável, e cada página tem rodapé com título e "Página X de Y". |
 | **MD** | `Chamado_<número>_Historico.md` | Os mesmos lançamentos em Markdown, o chat em citação **e o conteúdo dos anexos do chamado** (texto, PDF e imagens). |
 
-Versão atual: **1.2.0**
+Além disso, no menu da engrenagem do topo do ERP a extensão adiciona o item **Reuniões** (primeiro da lista), que abre a tela `wag205c5` (Calendário de Reuniões) no frame do ERP.
+
+Versão atual: **1.3.0**
 
 ---
 
@@ -61,6 +63,7 @@ AgroCustom/
 ├── manifest.json          Manifest V3: permissões, content script e recursos expostos
 ├── background.js          Service worker: gera o PDF e faz os downloads
 ├── content.js             Content script da tela wch020c5: botões, leitura do DOM, anexos, Markdown
+├── menu.js                Content script do ERP (frame principal): item "Reuniões" no menu da engrenagem
 ├── content.css            Visual da barra de botões injetada
 ├── report.html            Página temporária onde o histórico é montado para virar PDF
 ├── report.js              Recebe o HTML do service worker e avisa quando as imagens carregaram
@@ -114,6 +117,12 @@ Usar o DevTools Protocol, e não `window.print()`, gera PDF com texto real e sem
 | `pdf` | content → background | Inicia a geração do PDF. |
 | `job` | report → background | Busca título e HTML do trabalho pelo UUID. |
 | `pronto` | report → background | Avisa que a página está pronta para imprimir. |
+
+---
+
+### 5. Item "Reuniões" no menu (`menu.js`)
+
+Roda só no frame principal de `chamados.agrosys.com.br`. Localiza o dropdown da engrenagem (`li` com `.ui-icon-gear` > `ul.ui-menu`), clona o item que já aponta para `wag205c5` (ou o primeiro item), troca o texto para "Reuniões" e insere no topo, com `href="/webpro/webadm/wag205c5"` e `target="frameprog"`. Um `MutationObserver` reinsere o item se o menu for reconstruído. Para mudar nome, posição ou tela, edite `ITEM` e `inserir()` no `menu.js`.
 
 ---
 
