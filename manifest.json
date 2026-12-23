@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "AgroCustom",
-    "version": "1.2.0",
-    "description": "Ferramentas Agrosys: exporta o histórico completo de chamados em PDF ou Markdown, com o conteúdo dos anexos dentro do Markdown.",
+    "version": "1.4.0",
+    "description": "Ferramentas Agrosys: exporta o histórico completo de chamados em PDF ou Markdown, com o conteúdo dos anexos (PDF, texto, imagem, Word e Excel) dentro do Markdown e as imagens numa pasta ao lado.",
     "icons": {
         "16": "icons/icon16.png",
         "48": "icons/icon48.png",

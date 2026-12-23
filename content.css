@@ -8,9 +8,7 @@
 }
 #agrocustom-bar.agc-no-titulo {
     position: absolute;
-    top: 50%;
-    right: 12px;
-    transform: translateY(-50%);
+    width: max-content;
 }
 #agrocustom-bar.agc-flutuante {
     position: fixed;

@@ -32,6 +32,11 @@
         '<rect class="agc-rotulo" x="-60" y="-1070" width="1380" height="820" rx="70"/>' +
         '<text class="agc-rotulo-texto" x="630" y="-660">MD</text></svg>';
 
+    const DISTANCIA_BORDA_DIREITA = 12;
+    const FOLGA_ICONE_NATIVO = 6;
+    const ICONES_NATIVOS_TITULO = 'a, img, i, svg, button, input, [onclick]';
+    const LARGURA_MAXIMA_ICONE_NATIVO = 80;
+
     function posicionarBarra(barra) {
         const titulo = document.querySelector(SEL.titulo);
         if (!titulo) {
@@ -39,14 +44,77 @@
             document.body.appendChild(barra);
             return;
         }
-        if (getComputedStyle(titulo).position === 'static') titulo.style.position = 'relative';
         barra.classList.add('agc-no-titulo');
         titulo.appendChild(barra);
+        alinharBarraAoTitulo();
     }
+
+    function origemDoBlocoContenedor(barra) {
+        const referencia = barra.offsetParent;
+        if (!referencia || (referencia === document.body && getComputedStyle(referencia).position === 'static')) {
+            return { esquerda: -window.scrollX, topo: -window.scrollY };
+        }
+        const caixaReferencia = referencia.getBoundingClientRect();
+        return {
+            esquerda: caixaReferencia.left + referencia.clientLeft - referencia.scrollLeft,
+            topo: caixaReferencia.top + referencia.clientTop - referencia.scrollTop
+        };
+    }
+
+    function iconesNativosSobrepostos(titulo, barra, esquerdaBarra, caixaBarra) {
+        const direitaBarra = esquerdaBarra + caixaBarra.width;
+        return [...titulo.querySelectorAll(ICONES_NATIVOS_TITULO)]
+            .filter(elemento => !barra.contains(elemento))
+            .map(elemento => elemento.getBoundingClientRect())
+            .filter(caixaIcone => caixaIcone.width > 0 && caixaIcone.height > 0 && caixaIcone.width <= LARGURA_MAXIMA_ICONE_NATIVO)
+            .filter(caixaIcone =>
+                caixaIcone.left < direitaBarra + FOLGA_ICONE_NATIVO &&
+                caixaIcone.right > esquerdaBarra - FOLGA_ICONE_NATIVO &&
+                caixaIcone.top < caixaBarra.bottom &&
+                caixaIcone.bottom > caixaBarra.top);
+    }
+
+    function alinharBarraAoTitulo() {
+        const barra = document.getElementById('agrocustom-bar');
+        const titulo = document.querySelector(SEL.titulo);
+        if (!barra || !titulo || !barra.classList.contains('agc-no-titulo') || !barra.offsetParent) return;
+        const caixaTitulo = titulo.getBoundingClientRect();
+        const bordaDireitaTitulo = titulo.offsetWidth - titulo.clientWidth - titulo.clientLeft;
+        const origem = origemDoBlocoContenedor(barra);
+        const caixaBarraAtual = barra.getBoundingClientRect();
+        let esquerdaBarra = caixaTitulo.right - bordaDireitaTitulo - DISTANCIA_BORDA_DIREITA - caixaBarraAtual.width;
+        const topoBarra = caixaTitulo.top + (caixaTitulo.height - caixaBarraAtual.height) / 2;
+        const caixaVertical = { top: topoBarra, bottom: topoBarra + caixaBarraAtual.height, width: caixaBarraAtual.width };
+        for (let tentativa = 0; tentativa < 5; tentativa++) {
+            const sobrepostos = iconesNativosSobrepostos(titulo, barra, esquerdaBarra, caixaVertical);
+            if (!sobrepostos.length) break;
+            const esquerdaMaisProxima = Math.min(...sobrepostos.map(caixaIcone => caixaIcone.left));
+            esquerdaBarra = esquerdaMaisProxima - FOLGA_ICONE_NATIVO - caixaBarraAtual.width;
+        }
+        barra.style.left = `${Math.round(esquerdaBarra - origem.esquerda)}px`;
+        barra.style.top = `${Math.round(topoBarra - origem.topo)}px`;
+    }
+
+    let alinhamentoAgendado = false;
+
+    function agendarAlinhamento() {
+        if (alinhamentoAgendado) return;
+        alinhamentoAgendado = true;
+        requestAnimationFrame(() => {
+            alinhamentoAgendado = false;
+            alinharBarraAoTitulo();
+        });
+    }
+
+    window.addEventListener('resize', agendarAlinhamento);
+    window.addEventListener('load', agendarAlinhamento);
 
     // ---------------------------------------------------------------- UI
     function injetarBotoes() {
-        if (document.getElementById('agrocustom-bar')) return;
+        if (document.getElementById('agrocustom-bar')) {
+            agendarAlinhamento();
+            return;
+        }
         if (!document.querySelector(SEL.lista)) return;
 
         const bar = document.createElement('div');
@@ -78,8 +146,14 @@
         if (!el) return;
         el.textContent = txt;
         el.style.display = 'inline-block';
+        alinharBarraAoTitulo();
         clearTimeout(el._t);
-        if (ms) el._t = setTimeout(() => (el.style.display = 'none'), ms);
+        if (ms) {
+            el._t = setTimeout(() => {
+                el.style.display = 'none';
+                alinharBarraAoTitulo();
+            }, ms);
+        }
     }
 
     // A tela pode ser recarregada via ajax; observa até a lista aparecer.
@@ -235,18 +309,344 @@
         }
     }
 
+    const EXTENSOES_OFFICE = new Set(['doc', 'docx', 'docm', 'xls', 'xlsx', 'xlsm']);
+    const LIMITE_LINHAS_PLANILHA = 1000;
+    const LIMITE_COLUNAS_PLANILHA = 40;
+
+    function comecaCom(bytes, assinatura) {
+        const visao = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, assinatura.length));
+        return visao.length === assinatura.length && assinatura.every((valorByte, posicao) => visao[posicao] === valorByte);
+    }
+
+    function lerEntradasZip(bytes) {
+        const visao = new DataView(bytes);
+        const limiteBusca = Math.max(0, bytes.byteLength - 65557);
+        let posicaoFim = -1;
+        for (let posicao = bytes.byteLength - 22; posicao >= limiteBusca; posicao--) {
+            if (visao.getUint32(posicao, true) === 0x06054b50) {
+                posicaoFim = posicao;
+                break;
+            }
+        }
+        if (posicaoFim < 0) throw new Error('arquivo compactado inválido');
+        const totalEntradas = visao.getUint16(posicaoFim + 10, true);
+        let posicaoCentral = visao.getUint32(posicaoFim + 16, true);
+        const decodificadorNome = new TextDecoder('utf-8');
+        const entradas = new Map();
+        for (let contadorEntrada = 0; contadorEntrada < totalEntradas; contadorEntrada++) {
+            if (visao.getUint32(posicaoCentral, true) !== 0x02014b50) throw new Error('índice do arquivo compactado inválido');
+            const tamanhoNome = visao.getUint16(posicaoCentral + 28, true);
+            const tamanhoExtra = visao.getUint16(posicaoCentral + 30, true);
+            const tamanhoComentario = visao.getUint16(posicaoCentral + 32, true);
+            const nomeEntrada = decodificadorNome.decode(new Uint8Array(bytes, posicaoCentral + 46, tamanhoNome));
+            entradas.set(nomeEntrada.replace(/^\/+/, ''), {
+                metodo: visao.getUint16(posicaoCentral + 10, true),
+                tamanhoCompactado: visao.getUint32(posicaoCentral + 20, true),
+                posicaoLocal: visao.getUint32(posicaoCentral + 42, true)
+            });
+            posicaoCentral += 46 + tamanhoNome + tamanhoExtra + tamanhoComentario;
+        }
+        return entradas;
+    }
+
+    async function lerTextoZip(bytes, entradas, nomeEntrada) {
+        const entrada = entradas.get(nomeEntrada);
+        if (!entrada) return null;
+        const visao = new DataView(bytes);
+        const inicioDados = entrada.posicaoLocal + 30
+            + visao.getUint16(entrada.posicaoLocal + 26, true)
+            + visao.getUint16(entrada.posicaoLocal + 28, true);
+        const dados = new Uint8Array(bytes, inicioDados, entrada.tamanhoCompactado);
+        if (entrada.metodo === 0) return new TextDecoder('utf-8').decode(dados);
+        if (entrada.metodo !== 8) throw new Error(`compressão ${entrada.metodo} não suportada em ${nomeEntrada}`);
+        const fluxo = new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return new TextDecoder('utf-8').decode(await new Response(fluxo).arrayBuffer());
+    }
+
+    async function lerXmlZip(bytes, entradas, nomeEntrada) {
+        const texto = await lerTextoZip(bytes, entradas, nomeEntrada);
+        if (texto === null) return null;
+        const documentoXml = new DOMParser().parseFromString(texto, 'application/xml');
+        if (documentoXml.getElementsByTagName('parsererror').length) throw new Error(`XML inválido em ${nomeEntrada}`);
+        return documentoXml;
+    }
+
+    function filhosPorNome(elemento, nomeLocal) {
+        return [...elemento.children].filter(filho => filho.localName === nomeLocal);
+    }
+
+    function descendentesPorNome(elemento, nomeLocal) {
+        return [...elemento.getElementsByTagNameNS('*', nomeLocal)];
+    }
+
+    function tabelaMarkdown(linhas) {
+        const totalColunas = linhas.reduce((maior, linha) => Math.max(maior, linha.length), 0);
+        if (!linhas.length || !totalColunas) return '';
+        const celulaMarkdown = valor => String(valor === undefined || valor === null ? '' : valor)
+            .replace(/\r\n?|\n/g, '<br>')
+            .replace(/\t/g, ' ')
+            .replace(/\|/g, '\\|')
+            .trim() || ' ';
+        const linhaMarkdown = linha => '| ' + Array.from({ length: totalColunas }, (valorIgnorado, indiceColuna) => celulaMarkdown(linha[indiceColuna])).join(' | ') + ' |';
+        const separador = '| ' + Array(totalColunas).fill('---').join(' | ') + ' |';
+        return [linhaMarkdown(linhas[0]), separador, ...linhas.slice(1).map(linhaMarkdown)].join('\n');
+    }
+
+    function textoParagrafoWord(paragrafo) {
+        let texto = '';
+        const percorrer = (elemento) => {
+            for (const filho of elemento.children) {
+                const nomeLocal = filho.localName;
+                if (nomeLocal === 't') texto += filho.textContent;
+                else if (nomeLocal === 'tab') texto += '\t';
+                else if (nomeLocal === 'br' || nomeLocal === 'cr') texto += '\n';
+                else if (nomeLocal === 'noBreakHyphen') texto += '-';
+                else if (!['pPr', 'rPr', 'instrText', 'delText', 'Fallback'].includes(nomeLocal)) percorrer(filho);
+            }
+        };
+        percorrer(paragrafo);
+        return texto;
+    }
+
+    function blocoParagrafoWord(paragrafo) {
+        const texto = textoParagrafoWord(paragrafo)
+            .split('\n')
+            .map(linha => linha.replace(/\t/g, ' ').trim())
+            .join('  \n')
+            .trim();
+        if (!texto) return '';
+        const propriedades = filhosPorNome(paragrafo, 'pPr')[0];
+        const estilo = propriedades && filhosPorNome(propriedades, 'pStyle')[0];
+        const nomeEstilo = estilo ? (estilo.getAttributeNS(estilo.namespaceURI, 'val') || estilo.getAttribute('w:val') || '') : '';
+        if (/^(heading|title|t[ií]?tulo)/i.test(nomeEstilo)) return `**${texto}**`;
+        if (propriedades && filhosPorNome(propriedades, 'numPr').length) return `- ${texto}`;
+        return texto;
+    }
+
+    function tabelaWord(tabela) {
+        const linhas = filhosPorNome(tabela, 'tr').map((linhaTabela) => {
+            const celulas = [];
+            filhosPorNome(linhaTabela, 'tc').forEach((celula) => {
+                celulas.push(descendentesPorNome(celula, 'p').map(textoParagrafoWord).map(texto => texto.trim()).filter(Boolean).join('\n'));
+                const propriedadesCelula = filhosPorNome(celula, 'tcPr')[0];
+                const mesclagem = propriedadesCelula && filhosPorNome(propriedadesCelula, 'gridSpan')[0];
+                const colunasMescladas = mesclagem ? Number(mesclagem.getAttributeNS(mesclagem.namespaceURI, 'val') || mesclagem.getAttribute('w:val')) || 1 : 1;
+                for (let colunaExtra = 1; colunaExtra < colunasMescladas; colunaExtra++) celulas.push('');
+            });
+            return celulas;
+        });
+        return { linhas };
+    }
+
+    function blocosWord(conteiner) {
+        const blocos = [];
+        for (const filho of conteiner.children) {
+            if (filho.localName === 'p') blocos.push(blocoParagrafoWord(filho));
+            else if (filho.localName === 'tbl') blocos.push(tabelaWord(filho));
+            else if (['sdt', 'sdtContent', 'customXml', 'smartTag'].includes(filho.localName)) blocos.push(...blocosWord(filho));
+        }
+        return blocos.filter(Boolean);
+    }
+
+    async function converterDocumentoWord(bytes, entradas) {
+        const documentoXml = await lerXmlZip(bytes, entradas, 'word/document.xml');
+        const corpo = descendentesPorNome(documentoXml, 'body')[0];
+        if (!corpo) return '';
+        const larguraTabela = tabela => tabela.linhas.reduce((maior, linha) => Math.max(maior, linha.length), 0);
+        const blocosUnidos = [];
+        for (const bloco of blocosWord(corpo)) {
+            const anterior = blocosUnidos[blocosUnidos.length - 1];
+            if (typeof bloco !== 'string' && anterior && typeof anterior !== 'string' && larguraTabela(anterior) === larguraTabela(bloco)) {
+                anterior.linhas.push(...bloco.linhas);
+            } else {
+                blocosUnidos.push(typeof bloco === 'string' ? bloco : { linhas: [...bloco.linhas] });
+            }
+        }
+        return blocosUnidos.map(bloco => (typeof bloco === 'string' ? bloco : tabelaMarkdown(bloco.linhas))).filter(Boolean).join('\n\n');
+    }
+
+    function textoRicoExcel(elemento) {
+        return descendentesPorNome(elemento, 't')
+            .filter(trecho => !trecho.parentElement || trecho.parentElement.localName !== 'rPh')
+            .map(trecho => trecho.textContent)
+            .join('');
+    }
+
+    function tipoFormatoData(idFormato, codigoFormato) {
+        if (idFormato >= 14 && idFormato <= 17) return 'data';
+        if (idFormato === 22) return 'datahora';
+        if ((idFormato >= 18 && idFormato <= 21) || (idFormato >= 45 && idFormato <= 47)) return 'hora';
+        if (!codigoFormato) return null;
+        const codigoLimpo = codigoFormato.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').replace(/\\./g, '');
+        const temData = /[dy]/i.test(codigoLimpo);
+        const temHora = /[hs]/i.test(codigoLimpo);
+        if (temData && temHora) return 'datahora';
+        if (temData) return 'data';
+        if (temHora) return 'hora';
+        return null;
+    }
+
+    function formatarDataExcel(serial, tipoData, sistema1904) {
+        const milissegundos = Math.round(((sistema1904 ? serial + 1462 : serial) - 25569) * 86400000);
+        const data = new Date(milissegundos);
+        if (Number.isNaN(data.getTime())) return String(serial);
+        const doisDigitos = numero => String(numero).padStart(2, '0');
+        const textoData = `${doisDigitos(data.getUTCDate())}/${doisDigitos(data.getUTCMonth() + 1)}/${data.getUTCFullYear()}`;
+        const segundos = data.getUTCSeconds();
+        const textoHora = `${doisDigitos(data.getUTCHours())}:${doisDigitos(data.getUTCMinutes())}${segundos ? ':' + doisDigitos(segundos) : ''}`;
+        if (tipoData === 'data') return textoData;
+        if (tipoData === 'hora') return textoHora;
+        return `${textoData} ${textoHora}`;
+    }
+
+    function formatarNumeroExcel(valor) {
+        const numero = Number(valor);
+        if (!Number.isFinite(numero)) return valor;
+        return String(Number(numero.toPrecision(15))).replace('.', ',');
+    }
+
+    function indiceColunaExcel(referencia) {
+        const letras = (referencia.match(/^[A-Z]+/i) || [''])[0].toUpperCase();
+        let indice = 0;
+        for (const letra of letras) indice = indice * 26 + (letra.charCodeAt(0) - 64);
+        return indice - 1;
+    }
+
+    function letraColunaExcel(indice) {
+        let letras = '';
+        for (let resto = indice + 1; resto > 0; resto = Math.floor((resto - 1) / 26)) {
+            letras = String.fromCharCode(65 + ((resto - 1) % 26)) + letras;
+        }
+        return letras;
+    }
+
+    async function converterPlanilhaExcel(bytes, entradas) {
+        const pastaTrabalho = await lerXmlZip(bytes, entradas, 'xl/workbook.xml');
+        const relacoes = await lerXmlZip(bytes, entradas, 'xl/_rels/workbook.xml.rels');
+        const destinoPorId = new Map();
+        if (relacoes) {
+            descendentesPorNome(relacoes, 'Relationship').forEach(relacao => destinoPorId.set(relacao.getAttribute('Id'), relacao.getAttribute('Target') || ''));
+        }
+        const textosCompartilhados = [];
+        const xmlTextos = await lerXmlZip(bytes, entradas, 'xl/sharedStrings.xml');
+        if (xmlTextos) descendentesPorNome(xmlTextos, 'si').forEach(item => textosCompartilhados.push(textoRicoExcel(item)));
+        const tipoDataPorEstilo = new Map();
+        const estilos = await lerXmlZip(bytes, entradas, 'xl/styles.xml');
+        if (estilos) {
+            const formatosPersonalizados = new Map();
+            descendentesPorNome(estilos, 'numFmt').forEach(formato => formatosPersonalizados.set(Number(formato.getAttribute('numFmtId')), formato.getAttribute('formatCode') || ''));
+            const listaEstilosCelula = descendentesPorNome(estilos, 'cellXfs')[0];
+            if (listaEstilosCelula) {
+                filhosPorNome(listaEstilosCelula, 'xf').forEach((estiloCelula, indiceEstilo) => {
+                    const idFormato = Number(estiloCelula.getAttribute('numFmtId') || 0);
+                    const tipoData = tipoFormatoData(idFormato, formatosPersonalizados.get(idFormato));
+                    if (tipoData) tipoDataPorEstilo.set(indiceEstilo, tipoData);
+                });
+            }
+        }
+        const propriedadesPasta = descendentesPorNome(pastaTrabalho, 'workbookPr')[0];
+        const sistema1904 = !!propriedadesPasta && ['1', 'true'].includes(propriedadesPasta.getAttribute('date1904'));
+
+        const secoes = [];
+        for (const aba of descendentesPorNome(pastaTrabalho, 'sheet')) {
+            const nomeAba = aba.getAttribute('name') || 'sem nome';
+            const idRelacao = [...aba.attributes].find(atributo => atributo.localName === 'id' && atributo.prefix);
+            const destino = idRelacao ? destinoPorId.get(idRelacao.value) || '' : '';
+            const caminhoAba = destino.startsWith('/') ? destino.slice(1) : 'xl/' + destino.replace(/^\.\//, '');
+            const titulo = `#### Planilha: ${nomeAba}${aba.getAttribute('state') && aba.getAttribute('state') !== 'visible' ? ' (oculta)' : ''}`;
+            const xmlAba = destino ? await lerXmlZip(bytes, entradas, caminhoAba) : null;
+            if (!xmlAba) {
+                secoes.push(`${titulo}\n\n*Aba sem dados de células (gráfico ou não encontrada).*`);
+                continue;
+            }
+            const linhasLidas = [];
+            let menorColuna = Infinity;
+            let maiorColuna = -1;
+            let numeroLinhaAnterior = 0;
+            for (const linhaXml of descendentesPorNome(xmlAba, 'row')) {
+                const numeroLinha = Number(linhaXml.getAttribute('r')) || numeroLinhaAnterior + 1;
+                numeroLinhaAnterior = numeroLinha;
+                const valores = new Map();
+                let colunaAnterior = -1;
+                for (const celula of filhosPorNome(linhaXml, 'c')) {
+                    const referencia = celula.getAttribute('r');
+                    const indiceColuna = referencia ? indiceColunaExcel(referencia) : colunaAnterior + 1;
+                    colunaAnterior = indiceColuna;
+                    const tipoCelula = celula.getAttribute('t') || 'n';
+                    const elementoValor = filhosPorNome(celula, 'v')[0];
+                    const valorBruto = elementoValor ? elementoValor.textContent : '';
+                    let valor;
+                    if (tipoCelula === 'inlineStr') {
+                        const textoEmbutido = filhosPorNome(celula, 'is')[0];
+                        valor = textoEmbutido ? textoRicoExcel(textoEmbutido) : '';
+                    } else if (tipoCelula === 's') {
+                        valor = textosCompartilhados[Number(valorBruto)] ?? '';
+                    } else if (tipoCelula === 'b') {
+                        valor = valorBruto === '1' ? 'VERDADEIRO' : (valorBruto === '0' ? 'FALSO' : '');
+                    } else if (tipoCelula === 'str' || tipoCelula === 'e' || tipoCelula === 'd') {
+                        valor = valorBruto;
+                    } else if (valorBruto === '') {
+                        valor = '';
+                    } else {
+                        const tipoData = tipoDataPorEstilo.get(Number(celula.getAttribute('s') || 0));
+                        valor = tipoData ? formatarDataExcel(Number(valorBruto), tipoData, sistema1904) : formatarNumeroExcel(valorBruto);
+                    }
+                    if (String(valor).trim() === '') continue;
+                    valores.set(indiceColuna, valor);
+                    menorColuna = Math.min(menorColuna, indiceColuna);
+                    maiorColuna = Math.max(maiorColuna, indiceColuna);
+                }
+                if (valores.size) linhasLidas.push({ numeroLinha, valores });
+            }
+            if (!linhasLidas.length) {
+                secoes.push(`${titulo}\n\n*Aba vazia.*`);
+                continue;
+            }
+            const ultimaColuna = Math.min(maiorColuna, menorColuna + LIMITE_COLUNAS_PLANILHA - 1);
+            const indicesColunas = [];
+            for (let indiceColuna = menorColuna; indiceColuna <= ultimaColuna; indiceColuna++) indicesColunas.push(indiceColuna);
+            const linhasExibidas = linhasLidas.slice(0, LIMITE_LINHAS_PLANILHA);
+            const tabela = tabelaMarkdown([
+                ['#', ...indicesColunas.map(letraColunaExcel)],
+                ...linhasExibidas.map(linhaLida => [String(linhaLida.numeroLinha), ...indicesColunas.map(indiceColuna => linhaLida.valores.get(indiceColuna) ?? '')])
+            ]);
+            const avisos = [];
+            if (linhasLidas.length > linhasExibidas.length) avisos.push(`${linhasLidas.length - linhasExibidas.length} linha(s) com dados omitida(s) além do limite de ${LIMITE_LINHAS_PLANILHA}.`);
+            if (maiorColuna > ultimaColuna) avisos.push(`Colunas ${letraColunaExcel(ultimaColuna + 1)} a ${letraColunaExcel(maiorColuna)} omitidas além do limite de ${LIMITE_COLUNAS_PLANILHA}.`);
+            secoes.push([titulo, tabela, ...avisos.map(aviso => `*${aviso}*`)].join('\n\n'));
+        }
+        return secoes.join('\n\n');
+    }
+
+    async function converterAnexoOffice(anexo, extensao, bytes) {
+        if (comecaCom(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+            return { nome: anexo.nome, ok: true, tipo: 'outro', extensao, motivo: `Arquivo .${extensao} no formato binário antigo do Office (97-2003): conteúdo não incluído no MD.` };
+        }
+        if (!comecaCom(bytes, [0x50, 0x4b, 0x03, 0x04])) {
+            return { nome: anexo.nome, ok: true, tipo: 'outro', extensao, motivo: `Arquivo .${extensao} em formato não reconhecido: conteúdo não incluído no MD.` };
+        }
+        const entradas = lerEntradasZip(bytes);
+        let markdown;
+        if (entradas.has('word/document.xml')) markdown = await converterDocumentoWord(bytes, entradas);
+        else if (entradas.has('xl/workbook.xml')) markdown = await converterPlanilhaExcel(bytes, entradas);
+        else return { nome: anexo.nome, ok: true, tipo: 'outro', extensao, motivo: `Arquivo .${extensao} compactado sem documento Word nem planilha Excel: conteúdo não incluído no MD.` };
+        return { nome: anexo.nome, ok: true, tipo: 'office', markdown };
+    }
+
     async function lerConteudoAnexo(anexo) {
         const extensao = extensaoDe(anexo.nome);
         const ehPdf = extensao === 'pdf';
         const ehImagem = EXTENSOES_IMAGEM.has(extensao);
         const ehTexto = Object.prototype.hasOwnProperty.call(LINGUAGEM_POR_EXTENSAO, extensao);
-        if (!ehPdf && !ehImagem && !ehTexto) return { nome: anexo.nome, ok: true, tipo: 'outro', extensao };
+        const ehOffice = EXTENSOES_OFFICE.has(extensao);
+        if (!ehPdf && !ehImagem && !ehTexto && !ehOffice) return { nome: anexo.nome, ok: true, tipo: 'outro', extensao };
         try {
             const resposta = await fetch(anexo.url, { credentials: 'include' });
             if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
             const bytes = await resposta.arrayBuffer();
             if (!bytes.byteLength) throw new Error('arquivo vazio');
             if (ehPdf) return { nome: anexo.nome, ok: true, tipo: 'pdf', paginas: await extrairPaginasPdf(bytes) };
+            if (ehOffice) return await converterAnexoOffice(anexo, extensao, bytes);
             if (ehImagem) {
                 const tipoMime = `image/${extensao === 'jpg' ? 'jpeg' : extensao}`;
                 return { nome: anexo.nome, ok: true, tipo: 'imagem', dataUrl: await bytesParaDataUrl(bytes, tipoMime) };
@@ -264,16 +664,18 @@
         return `${cerca}${linguagem}\n${texto.replace(/\r\n?/g, '\n').trimEnd()}\n${cerca}`;
     }
 
-    function montarSecaoAnexos(resultadosAnexos) {
+    function montarSecaoAnexos(resultadosAnexos, pastaImagens) {
         let secao = '## Anexos\n\n';
         resultadosAnexos.forEach((anexo, posicao) => {
             secao += `### Anexo ${posicao + 1}. ${anexo.nome}\n\n`;
             if (!anexo.ok) {
                 secao += `*Não foi possível ler o anexo: ${anexo.erro}*\n\n`;
             } else if (anexo.tipo === 'outro') {
-                secao += `*Arquivo .${anexo.extensao || 'sem extensão'}: conteúdo não incluído no MD.*\n\n`;
+                secao += `*${anexo.motivo || `Arquivo .${anexo.extensao || 'sem extensão'}: conteúdo não incluído no MD.`}*\n\n`;
+            } else if (anexo.tipo === 'office') {
+                secao += (anexo.markdown || '*Documento sem texto.*') + '\n\n';
             } else if (anexo.tipo === 'imagem') {
-                secao += `![${anexo.nome}](${anexo.dataUrl})\n\n`;
+                secao += `![${anexo.nome}](<${pastaImagens.registrar(anexo.nome, anexo.dataUrl)}>)\n\n`;
             } else if (anexo.tipo === 'texto') {
                 secao += blocoCodigo(anexo.texto, anexo.linguagem) + '\n\n';
             } else if (!anexo.paginas.some(Boolean)) {
@@ -388,7 +790,55 @@
             .trim();
     }
 
-    function montarMd(cab, lancs, chat, resultadosAnexos) {
+    const EXTENSAO_POR_TIPO_IMAGEM = {
+        'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif',
+        'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg'
+    };
+    const EXTENSAO_POR_INICIO_BASE64 = [['iVBORw0', 'png'], ['/9j/', 'jpg'], ['R0lGOD', 'gif'], ['UklGR', 'webp'], ['Qk', 'bmp']];
+
+    function nomeArquivoSeguro(nome) {
+        return String(nome).replace(/[\\/:*?"<>|]+/g, '_').replace(/^\.+/, '_').trim() || 'arquivo';
+    }
+
+    function extensaoDataUrl(dataUrl) {
+        const tipoMime = ((dataUrl.match(/^data:([^;,]+)/i) || [])[1] || '').toLowerCase();
+        if (EXTENSAO_POR_TIPO_IMAGEM[tipoMime]) return EXTENSAO_POR_TIPO_IMAGEM[tipoMime];
+        const conteudoBase64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+        const encontrado = EXTENSAO_POR_INICIO_BASE64.find(([inicio]) => conteudoBase64.startsWith(inicio));
+        return encontrado ? encontrado[1] : 'png';
+    }
+
+    async function resumoConteudo(texto) {
+        const resumo = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+        return [...new Uint8Array(resumo).slice(0, 6)].map(valorByte => valorByte.toString(16).padStart(2, '0')).join('');
+    }
+
+    function criarPastaImagens(numeroChamado) {
+        const pasta = `Chamado_${nomeArquivoSeguro(numeroChamado)}`;
+        const arquivos = new Map();
+        return {
+            pasta,
+            arquivos,
+            registrar(nomeArquivo, dataUrl) {
+                const caminhoRelativo = `${pasta}/${nomeArquivoSeguro(nomeArquivo)}`;
+                arquivos.set(caminhoRelativo, dataUrl);
+                return caminhoRelativo;
+            }
+        };
+    }
+
+    async function separarImagensLancamentos(lancs, pastaImagens) {
+        for (const lancamento of lancs) {
+            for (const imagem of lancamento.conteudo.querySelectorAll('img')) {
+                const origem = imagem.getAttribute('src') || '';
+                if (!/^data:/i.test(origem)) continue;
+                const nomeImagem = `img_${await resumoConteudo(origem)}.${extensaoDataUrl(origem)}`;
+                imagem.setAttribute('src', pastaImagens.registrar(nomeImagem, origem));
+            }
+        }
+    }
+
+    function montarMd(cab, lancs, chat, resultadosAnexos, pastaImagens) {
         const agora = new Date().toLocaleString('pt-BR');
         let md = `# ${cab.titulo}\n\n`;
         md += `> Histórico completo exportado pelo AgroCustom em ${agora} · ${lancs.length} lançamento(s)`;
@@ -402,7 +852,7 @@
             md += '---\n\n';
         });
         if (resultadosAnexos.length) {
-            md += montarSecaoAnexos(resultadosAnexos) + '---\n\n';
+            md += montarSecaoAnexos(resultadosAnexos, pastaImagens) + '---\n\n';
         }
         if (chat) {
             md += '## Chat referente ao chamado\n\n';
@@ -434,13 +884,15 @@
         const cab = lerTitulo();
         const lancs = lerLancamentos();
         if (!lancs.length) throw new Error('nenhum lançamento encontrado');
-        aviso('Embutindo imagens...');
+        aviso(fmt === 'pdf' ? 'Embutindo imagens...' : 'Lendo imagens...');
         await Promise.all(lancs.map(l => prepararConteudo(l.conteudo)));
         const chat = lerChat();
         const base = `Chamado_${cab.numero}_Historico`;
 
         const resultadosAnexos = [];
+        const pastaImagens = criarPastaImagens(cab.numero);
         if (fmt === 'md') {
+            await separarImagensLancamentos(lancs, pastaImagens);
             aviso('Lendo anexos...');
             const anexos = await lerAnexos();
             for (let posicao = 0; posicao < anexos.length; posicao++) {
@@ -452,15 +904,26 @@
         aviso(fmt === 'pdf' ? 'Gerando PDF...' : 'Gerando MD...');
         const msg = fmt === 'pdf'
             ? { tipo: 'pdf', arquivo: base + '.pdf', titulo: cab.titulo, html: montarHtml(cab, lancs, chat) }
-            : { tipo: 'md', arquivo: base + '.md', conteudo: montarMd(cab, lancs, chat, resultadosAnexos) };
+            : { tipo: 'md', arquivo: base + '.md', conteudo: montarMd(cab, lancs, chat, resultadosAnexos, pastaImagens) };
+        if (fmt === 'md') msg.imagens = [...pastaImagens.arquivos].map(([arquivo, dataUrl]) => ({ arquivo, dataUrl }));
 
         const r = await chrome.runtime.sendMessage(msg);
         if (!r || !r.ok) throw new Error((r && r.erro) || 'falha na exportação');
 
-        if (!resultadosAnexos.length) return 'Exportado para Downloads';
-        const falhas = resultadosAnexos.filter(anexo => !anexo.ok).length;
-        return falhas
-            ? `Exportado para Downloads · ${falhas} de ${resultadosAnexos.length} anexo(s) não lido(s)`
-            : `Exportado para Downloads com ${resultadosAnexos.length} anexo(s) no MD`;
+        if (fmt === 'pdf') return 'Exportado para Downloads';
+        const partes = ['Exportado para Downloads'];
+        const falhasAnexos = resultadosAnexos.filter(anexo => !anexo.ok).length;
+        if (resultadosAnexos.length) {
+            partes.push(falhasAnexos
+                ? `${falhasAnexos} de ${resultadosAnexos.length} anexo(s) não lido(s)`
+                : `${resultadosAnexos.length} anexo(s) no MD`);
+        }
+        const totalImagens = pastaImagens.arquivos.size;
+        if (totalImagens) {
+            partes.push(r.falhasImagens
+                ? `${r.falhasImagens} de ${totalImagens} imagem(ns) não salva(s) em ${pastaImagens.pasta}`
+                : `${totalImagens} imagem(ns) em ${pastaImagens.pasta}`);
+        }
+        return partes.join(' · ');
     }
 })();

@@ -11,8 +11,8 @@ const jobs = new Map(); // id -> { titulo, html, resolve, reject }
 
 chrome.runtime.onMessage.addListener((msg, sender, responder) => {
     if (msg.tipo === 'md') {
-        baixar(utf8Base64(msg.conteudo), 'text/markdown', msg.arquivo)
-            .then(() => responder({ ok: true }), e => responder({ ok: false, erro: e.message }));
+        baixarMd(msg)
+            .then(resultado => responder({ ok: true, ...resultado }), e => responder({ ok: false, erro: e.message }));
         return true;
     }
 
@@ -82,6 +82,24 @@ async function baixar(b64, mime, arquivo) {
         conflictAction: 'uniquify',
         saveAs: false
     });
+}
+
+async function baixarMd({ conteudo, arquivo, imagens }) {
+    let falhasImagens = 0;
+    for (const imagem of imagens || []) {
+        try {
+            await chrome.downloads.download({
+                url: imagem.dataUrl,
+                filename: caminhoSeguro(imagem.arquivo),
+                conflictAction: 'overwrite',
+                saveAs: false
+            });
+        } catch (erroImagem) {
+            falhasImagens++;
+        }
+    }
+    await baixar(utf8Base64(conteudo), 'text/markdown', arquivo);
+    return { falhasImagens };
 }
 
 function caminhoSeguro(caminho) {
